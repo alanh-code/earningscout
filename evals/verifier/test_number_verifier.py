@@ -159,6 +159,10 @@ class Checks(unittest.TestCase):
         qs = [{"gold": "$75.0 billion", "answers": ["$91–93B", "$75B"]}]
         self.assertEqual(grade_check("correctness", qs)[0], "met")
 
+    def test_an_object_span_from_the_extractor_is_read_as_text(self):
+        qs = [{"gold": "8.5%", "answers": [{"text": "8.5%"}]}]
+        self.assertEqual(grade_check("correctness", qs)[0], "met")
+
     def test_contradiction_ignores_missing_values(self):
         qs = [
             {"gold": "$3.25 Billion", "answers": []},

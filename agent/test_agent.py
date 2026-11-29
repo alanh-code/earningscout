@@ -649,6 +649,22 @@ class AnswerPrompt(unittest.TestCase):
         self.assertIn("headline figures as published", protocol.DEFINITION_RULES)
         self.assertIn("issued after the as-of date", protocol.AS_OF_RULES)
 
+    def test_rules_cover_formula_metrics_segments_risk_scope_and_reconciliation_lines(self):
+        self.assertIn("defines the metric as a formula", protocol.DEFINITION_RULES)
+        self.assertIn("midpoint of the guided amounts", protocol.DEFINITION_RULES)
+        self.assertIn("headline figures as published", protocol.DEFINITION_RULES)
+        self.assertIn("average annual rate of each segment", protocol.COVERAGE_RULES)
+        self.assertIn("likely cause the company discloses", protocol.COVERAGE_RULES)
+        self.assertIn("not only the heading that names the kind", protocol.COVERAGE_RULES)
+        self.assertIn("lines of the reconciliation for the period asked", protocol.COVERAGE_RULES)
+
+    def test_rules_cover_initial_guidance_guidance_lines_peers_and_event_statements(self):
+        self.assertIn("first issued for it", protocol.DEFINITION_RULES)
+        self.assertIn("every line of the guidance", protocol.COVERAGE_RULES)
+        self.assertIn("where the level peaks or bottoms", protocol.COVERAGE_RULES)
+        self.assertIn("define the ratio once", protocol.COVERAGE_RULES)
+        self.assertIn("start from its own announcement", protocol.COVERAGE_RULES)
+
     def test_prompt_examples_do_not_quote_benchmark_answers(self):
         """No number written in the system prompt may appear in a public gold answer."""
         import csv

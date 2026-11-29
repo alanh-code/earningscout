@@ -33,6 +33,10 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# Import the HTTP stack before the worker threads start; a concurrent first import can fail as circular.
+import httpx  # noqa: F401
+import openai  # noqa: F401
+
 from agent import llm, loop, tools
 from agent.protocol import BLOCKED_DOMAINS, PROTOCOL_AS_OF, SEED, as_of_iso
 

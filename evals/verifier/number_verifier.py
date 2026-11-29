@@ -136,6 +136,15 @@ def _read(m: re.Match, hint: float | None) -> _Num:
     )
 
 
+def _span_text(span: object) -> str:
+    """The extraction model sometimes returns an object instead of a string span."""
+    if isinstance(span, str):
+        return span
+    if isinstance(span, dict):
+        return " ".join(str(v) for v in span.values())
+    return str(span)
+
+
 def parse(span: str | None, scale_hint: str | None = None) -> Quantity | None:
     """Parse a short span holding one figure, a range, or a bound."""
     if not span:
@@ -432,7 +441,7 @@ def grade_check(
         if gold is None or gold.year_range:  # a period such as "2022 to 2024" is left to the judge
             continue
         hint = label or q.get("label") or ""
-        spans = q.get("answers") or []
+        spans = [_span_text(x) for x in q.get("answers") or []]
         parsed: list[tuple[str, Quantity | None]] = []
         for span in spans:
             used = with_loss_context(span, text, gold, hint)
