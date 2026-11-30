@@ -664,6 +664,8 @@ class AnswerPrompt(unittest.TestCase):
         self.assertIn("where the level peaks or bottoms", protocol.COVERAGE_RULES)
         self.assertIn("define the ratio once", protocol.COVERAGE_RULES)
         self.assertIn("start from its own announcement", protocol.COVERAGE_RULES)
+        self.assertIn("for a flat or falling stretch", protocol.COVERAGE_RULES)
+        self.assertIn("breaches or failures at third parties", protocol.COVERAGE_RULES)
 
     def test_prompt_examples_do_not_quote_benchmark_answers(self):
         """No number written in the system prompt may appear in a public gold answer."""
