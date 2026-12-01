@@ -286,6 +286,8 @@ SEC_ROUTES = {
     tools.SEC_TICKERS_URL: {
         "0": {"cik_str": 1321655, "ticker": "PLTR", "title": "Palantir Technologies Inc."},
         "1": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+        "2": {"cik_str": 1000001, "ticker": "X", "title": "Example Metals Corp"},
+        "3": {"cik_str": 2000002, "ticker": "XEL", "title": "Xelodex Energy Inc."},
     },
     tools.SEC_SUBMISSIONS_URL.format(cik=1321655): {
         "filings": {
@@ -306,6 +308,9 @@ SEC_ROUTES[tools.SEC_ENTITY_SEARCH_URL.format(query="Redfin%20Corporation")] = {
     "hits": {"hits": [{"_id": "1382821", "_source": {"entity": "Redfin Corp"}}]}
 }
 SEC_ROUTES[tools.SEC_ENTITY_SEARCH_URL.format(query="Nonexistent%20Widgets")] = {"hits": {"hits": []}}
+SEC_ROUTES[tools.SEC_ENTITY_SEARCH_URL.format(query="X")] = {
+    "hits": {"hits": [{"_id": "1000001", "_source": {"entity": "Example Metals Corp"}}]}
+}
 
 
 class SecFilings(unittest.TestCase):
@@ -318,9 +323,42 @@ class SecFilings(unittest.TestCase):
         self.assertEqual(sec.resolve("pltr")[0], 1321655)
         self.assertEqual(sec.resolve("Palantir Technologies")[0], 1321655)
         self.assertEqual(sec.resolve("Apple")[0], 320193)
-        self.assertEqual(sec.resolve("Redfin Corporation"), (1382821, "Redfin Corp"))  # former registrant
+        self.assertEqual(sec.resolve("Redfin Corporation"), (1382821, "Redfin Corp", None))  # former registrant
         with self.assertRaises(tools.ToolError):
             sec.resolve("Nonexistent Widgets")
+
+    def test_looks_like_ticker_and_word_prefix(self):
+        self.assertTrue(tools.looks_like_ticker("X"))
+        self.assertTrue(tools.looks_like_ticker("$xel"))
+        self.assertFalse(tools.looks_like_ticker("Example Metals"))
+        self.assertTrue(tools.name_word_prefix("Example Metals Corp", "Example Metals"))
+        self.assertFalse(tools.name_word_prefix("Xelodex Energy Inc.", "X"))
+
+    def test_exact_ticker_is_preferred_to_a_name_with_the_same_letters(self):
+        sec = self.sec()
+        self.assertEqual(sec.resolve("X"), (1000001, "Example Metals Corp", "X"))
+        self.assertEqual(sec.resolve("$x")[0], 1000001)
+        self.assertEqual(sec.resolve("XEL"), (2000002, "Xelodex Energy Inc.", "XEL"))
+        self.assertEqual(sec.resolve("Xelodex Energy")[0], 2000002)
+
+    def test_short_ticker_does_not_resolve_to_a_name_it_only_prefixes(self):
+        routes = {k: v for k, v in SEC_ROUTES.items() if k != tools.SEC_TICKERS_URL}
+        routes[tools.SEC_TICKERS_URL] = {
+            "0": {"cik_str": 1321655, "ticker": "PLTR", "title": "Palantir Technologies Inc."},
+            "1": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+            "2": {"cik_str": 2000002, "ticker": "XEL", "title": "Xelodex Energy Inc."},
+        }
+        tools.Sec._cache.clear()
+        sec = tools.Sec(session=FakeGetSession(routes), user_agent="test agent")
+        # "X" is absent from the ticker file; it must not bind to Xelodex Energy.
+        self.assertEqual(sec.resolve("X"), (1000001, "Example Metals Corp", None))
+
+    def test_filings_header_names_the_resolved_company_and_ticker(self):
+        text, info = self.sec().filings("PLTR", date(2025, 3, 1))
+        self.assertIn("Palantir Technologies Inc. (ticker PLTR, CIK 1321655)", text)
+        self.assertEqual(info["ticker"], "PLTR")
+        self.assertEqual(info["name"], "Palantir Technologies Inc.")
+        self.assertEqual(info["cik"], 1321655)
 
     def test_lists_forms_filed_by_the_as_of_date_newest_first(self):
         sec = self.sec()

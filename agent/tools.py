@@ -66,6 +66,9 @@ SEC_ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/"
 SEC_USER_AGENT = "earningscout research contact@example.com"
 SEC_FORMS = ("10-K", "10-Q", "8-K")
 SEC_LIST_LIMIT = 12
+# US equity tickers are 1–5 letters. A compact query of that shape is resolved as
+# a ticker (or via entity search), not as the start of a longer company name.
+TICKER_QUERY = re.compile(r"^[A-Z]{1,5}$")
 PAGE_READS = 40
 # Set by runners (--tool-cache). When set, Exa responses are kept on disk keyed by the normalized
 # request, so a repeated search or fetch sees exactly the results it saw the first time.
@@ -112,7 +115,7 @@ TOOL_SPECS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "company": {"type": "string", "description": "Ticker or company name"},
+                    "company": {"type": "string", "description": "Ticker or company name; the result names the registrant it resolved to"},
                     "forms": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -432,6 +435,29 @@ def _norm_name(name: str) -> str:
     return " ".join(words)
 
 
+def _compact_ticker(query: str) -> str:
+    """Uppercase ticker form: strip whitespace and a leading $."""
+    return query.strip().lstrip("$").upper()
+
+
+def looks_like_ticker(query: str) -> bool:
+    """True when the query is a compact 1–5 letter token, as US equity tickers are."""
+    return TICKER_QUERY.fullmatch(_compact_ticker(query)) is not None
+
+
+def name_word_prefix(title: str, query: str) -> bool:
+    """True when the query's normalized words are a prefix of the title's words.
+
+    A single letter therefore matches a one-word title, not a longer name that
+    merely starts with that letter.
+    """
+    qn, tn = _norm_name(query), _norm_name(title)
+    if not qn or not tn:
+        return False
+    qw, tw = qn.split(), tn.split()
+    return tw[: len(qw)] == qw
+
+
 class Sec:
     """SEC EDGAR company lookup and filing lists. Responses are shared across questions in a process."""
 
@@ -463,30 +489,38 @@ class Sec:
             return data
         raise ToolError("SEC EDGAR failed after retries")
 
-    def resolve(self, company: str) -> tuple[int, str]:
-        """CIK and name for a ticker or company name: exact ticker, exact name or name prefix in the
-        current ticker file, then EDGAR's entity search (former registrants too)."""
+    def resolve(self, company: str) -> tuple[int, str, str | None]:
+        """CIK, legal name, and ticker (if known) for a ticker or company name.
+
+        Order: exact ticker, exact normalized name, then (when the query is not a
+        compact ticker token) a whole-word name prefix in the current ticker file;
+        then EDGAR's entity search, which also covers former registrants.
+        """
         rows = list(self._get(SEC_TICKERS_URL).values())
         q = company.strip()
-        for test in (
-            lambda r: r["ticker"].upper() == q.upper().lstrip("$"),
-            lambda r: _norm_name(r["title"]) == _norm_name(q),
-            lambda r: _norm_name(r["title"]).startswith(_norm_name(q)),
-        ):
-            hits = [r for r in rows if test(r)]
-            if hits and _norm_name(q):
-                return int(hits[0]["cik_str"]), hits[0]["title"]
+        want = _compact_ticker(q)
+        for r in rows:
+            if r["ticker"].upper() == want:
+                return int(r["cik_str"]), r["title"], r["ticker"].upper()
         if _norm_name(q):
+            for r in rows:
+                if _norm_name(r["title"]) == _norm_name(q):
+                    return int(r["cik_str"]), r["title"], r["ticker"].upper()
+            if not looks_like_ticker(q):
+                hits = [r for r in rows if name_word_prefix(r["title"], q)]
+                if hits:
+                    r = hits[0]
+                    return int(r["cik_str"]), r["title"], r["ticker"].upper()
             from urllib.parse import quote
 
             found = self._get(SEC_ENTITY_SEARCH_URL.format(query=quote(q)))
             hits = (found.get("hits") or {}).get("hits") or []
             if hits:
-                return int(hits[0]["_id"]), hits[0]["_source"]["entity"]
+                return int(hits[0]["_id"]), hits[0]["_source"]["entity"], None
         raise ToolError(f"no SEC registrant matches {company!r}; try its ticker or full legal name")
 
     def filings(self, company: str, as_of: date, forms=SEC_FORMS) -> tuple[str, dict]:
-        cik, name = self.resolve(company)
+        cik, name, ticker = self.resolve(company)
         recent = self._get(SEC_SUBMISSIONS_URL.format(cik=cik))["filings"]["recent"]
         wanted = {f.upper() for f in forms} or set(SEC_FORMS)
         rows = []
@@ -509,9 +543,10 @@ class Sec:
             )
         rows.sort(key=lambda r: r["filed"], reverse=True)
         rows = rows[:SEC_LIST_LIMIT]
-        head = f"{name} (CIK {cik}), filings on or before {as_of.isoformat()}:\n"
+        shown = f"{name} (ticker {ticker}, CIK {cik})" if ticker else f"{name} (CIK {cik})"
+        head = f"{shown}, filings on or before {as_of.isoformat()}:\n"
         text = head + (json.dumps(rows, ensure_ascii=False) if rows else "No filings of those forms.")
-        return text, {"cik": cik, "results": len(rows)}
+        return text, {"cik": cik, "name": name, "ticker": ticker, "results": len(rows)}
 
 
 class CodeSandbox:
