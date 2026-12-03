@@ -705,6 +705,28 @@ class AnswerPrompt(unittest.TestCase):
         self.assertIn("for a flat or falling stretch", protocol.COVERAGE_RULES)
         self.assertIn("breaches or failures at third parties", protocol.COVERAGE_RULES)
 
+    def test_rules_label_results_at_the_ends_of_a_range_or_band(self):
+        self.assertIn("range or band", protocol.DEFINITION_RULES)
+        self.assertIn("at the high end", protocol.DEFINITION_RULES)
+        self.assertIn("at the low end", protocol.DEFINITION_RULES)
+        self.assertIn("not merely in line", protocol.DEFINITION_RULES)
+        self.assertIn(
+            "inside it, but not at either end, in line",
+            protocol.DEFINITION_RULES,
+        )
+        for prompt in (protocol.SYSTEM_MINIMAL, protocol.SYSTEM_WITH_DATE):
+            self.assertIn(protocol.DEFINITION_RULES, prompt)
+
+    def test_rules_require_every_source_category_or_item_in_a_summary(self):
+        self.assertIn("When summarizing source material", protocol.COVERAGE_RULES)
+        self.assertIn(
+            "every distinct category or item that appears in the source",
+            protocol.COVERAGE_RULES,
+        )
+        self.assertIn("do not drop any", protocol.COVERAGE_RULES)
+        for prompt in (protocol.SYSTEM_MINIMAL, protocol.SYSTEM_WITH_DATE):
+            self.assertIn(protocol.COVERAGE_RULES, prompt)
+
     def test_prompt_examples_do_not_quote_benchmark_answers(self):
         """No number written in the system prompt may appear in a public gold answer."""
         import csv
