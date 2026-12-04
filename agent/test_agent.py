@@ -284,7 +284,11 @@ class FakeGetSession:
 
 SEC_ROUTES = {
     tools.SEC_TICKERS_URL: {
-        "0": {"cik_str": 1321655, "ticker": "PLTR", "title": "Palantir Technologies Inc."},
+        "0": {
+            "cik_str": 1321655,
+            "ticker": "PLTR",
+            "title": "Palantir Technologies Inc.",
+        },
         "1": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
         "2": {"cik_str": 1000001, "ticker": "X", "title": "Example Metals Corp"},
         "3": {"cik_str": 2000002, "ticker": "XEL", "title": "Xelodex Energy Inc."},
@@ -293,9 +297,27 @@ SEC_ROUTES = {
         "filings": {
             "recent": {
                 "form": ["8-K", "10-K", "10-Q", "4", "10-K/A"],
-                "filingDate": ["2025-05-05", "2025-02-18", "2024-11-05", "2024-11-01", "2024-03-01"],
-                "reportDate": ["2025-05-05", "2024-12-31", "2024-09-30", "", "2023-12-31"],
-                "accessionNumber": ["0001321655-25-000001", "0001321655-25-000002", "0001321655-24-000003", "x-4", "0001321655-24-000005"],
+                "filingDate": [
+                    "2025-05-05",
+                    "2025-02-18",
+                    "2024-11-05",
+                    "2024-11-01",
+                    "2024-03-01",
+                ],
+                "reportDate": [
+                    "2025-05-05",
+                    "2024-12-31",
+                    "2024-09-30",
+                    "",
+                    "2023-12-31",
+                ],
+                "accessionNumber": [
+                    "0001321655-25-000001",
+                    "0001321655-25-000002",
+                    "0001321655-24-000003",
+                    "x-4",
+                    "0001321655-24-000005",
+                ],
                 "primaryDocument": ["a.htm", "b.htm", "c.htm", "d.xml", "e.htm"],
                 "items": ["2.02,9.01", "", "", "", ""],
             }
@@ -307,7 +329,9 @@ SEC_ROUTES = {
 SEC_ROUTES[tools.SEC_ENTITY_SEARCH_URL.format(query="Redfin%20Corporation")] = {
     "hits": {"hits": [{"_id": "1382821", "_source": {"entity": "Redfin Corp"}}]}
 }
-SEC_ROUTES[tools.SEC_ENTITY_SEARCH_URL.format(query="Nonexistent%20Widgets")] = {"hits": {"hits": []}}
+SEC_ROUTES[tools.SEC_ENTITY_SEARCH_URL.format(query="Nonexistent%20Widgets")] = {
+    "hits": {"hits": []}
+}
 SEC_ROUTES[tools.SEC_ENTITY_SEARCH_URL.format(query="X")] = {
     "hits": {"hits": [{"_id": "1000001", "_source": {"entity": "Example Metals Corp"}}]}
 }
@@ -323,7 +347,9 @@ class SecFilings(unittest.TestCase):
         self.assertEqual(sec.resolve("pltr")[0], 1321655)
         self.assertEqual(sec.resolve("Palantir Technologies")[0], 1321655)
         self.assertEqual(sec.resolve("Apple")[0], 320193)
-        self.assertEqual(sec.resolve("Redfin Corporation"), (1382821, "Redfin Corp", None))  # former registrant
+        self.assertEqual(
+            sec.resolve("Redfin Corporation"), (1382821, "Redfin Corp", None)
+        )  # former registrant
         with self.assertRaises(tools.ToolError):
             sec.resolve("Nonexistent Widgets")
 
@@ -344,7 +370,11 @@ class SecFilings(unittest.TestCase):
     def test_short_ticker_does_not_resolve_to_a_name_it_only_prefixes(self):
         routes = {k: v for k, v in SEC_ROUTES.items() if k != tools.SEC_TICKERS_URL}
         routes[tools.SEC_TICKERS_URL] = {
-            "0": {"cik_str": 1321655, "ticker": "PLTR", "title": "Palantir Technologies Inc."},
+            "0": {
+                "cik_str": 1321655,
+                "ticker": "PLTR",
+                "title": "Palantir Technologies Inc.",
+            },
             "1": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
             "2": {"cik_str": 2000002, "ticker": "XEL", "title": "Xelodex Energy Inc."},
         }
@@ -380,7 +410,9 @@ class SecFilings(unittest.TestCase):
             sandbox=tools.CodeSandbox(factory=mock.Mock()),
             sec=self.sec(),
         )
-        self.assertIn("set_as_of first", runner.call("sec_filings", '{"company": "PLTR"}'))
+        self.assertIn(
+            "set_as_of first", runner.call("sec_filings", '{"company": "PLTR"}')
+        )
         runner.call("set_as_of", '{"date": "2024-12-01", "reason": "r"}')
         out = runner.call("sec_filings", '{"company": "PLTR", "forms": "10-Q"}')
         self.assertIn("2024-11-05", out)
@@ -396,7 +428,10 @@ class ToolCache(unittest.TestCase):
     def test_repeat_request_is_served_from_disk_at_no_cost(self):
         import tempfile
 
-        data = {"results": [{"url": "https://www.sec.gov/a.htm", "title": "10-K"}], "costDollars": {"total": 0.01}}
+        data = {
+            "results": [{"url": "https://www.sec.gov/a.htm", "title": "10-K"}],
+            "costDollars": {"total": 0.01},
+        }
         with tempfile.TemporaryDirectory() as d:
             session = FakeSession(data)
             exa = tools.Exa(api_key="test", session=session, cache_dir=d)
@@ -408,13 +443,17 @@ class ToolCache(unittest.TestCase):
         self.assertEqual(len(session.calls), 2)
         self.assertEqual(first[0], again[0])
         self.assertEqual((first[1], again[1]), (0.01, 0.0))
-        self.assertEqual((first[2]["exa_cache_hit"], again[2]["exa_cache_hit"]), (False, True))
+        self.assertEqual(
+            (first[2]["exa_cache_hit"], again[2]["exa_cache_hit"]), (False, True)
+        )
         self.assertFalse(other_day[2]["exa_cache_hit"])
 
     def test_key_ignores_url_fragment_and_query_case(self):
         a = tools.cache_key("/contents", {"urls": ["https://x.com/a#p2"]})
         self.assertEqual(a, tools.cache_key("/contents", {"urls": ["https://x.com/a"]}))
-        self.assertNotEqual(a, tools.cache_key("/contents", {"urls": ["https://x.com/b"]}))
+        self.assertNotEqual(
+            a, tools.cache_key("/contents", {"urls": ["https://x.com/b"]})
+        )
 
     def test_no_cache_by_default(self):
         self.assertIsNone(tools.Exa(api_key="test", session=FakeSession({})).cache_dir)
@@ -664,16 +703,27 @@ class AnswerPrompt(unittest.TestCase):
             self.assertIn(protocol.OUTPUT_RULES, prompt)
         self.assertIn("code_execution", protocol.OUTPUT_RULES)
         self.assertIn("one line for each figure or verdict", protocol.OUTPUT_RULES)
-        self.assertTrue(protocol.OUTPUT_RULES.endswith("label <beat, miss, in line, yes, no, or n/a>"))
+        self.assertTrue(
+            protocol.OUTPUT_RULES.endswith(
+                "label <beat, miss, in line, yes, no, or n/a>"
+            )
+        )
 
     def test_rounding_rules_split_ratios_and_beat_or_miss(self):
-        self.assertIn("ratios and multiples to two decimal places", protocol.ANSWER_RULES)
+        self.assertIn(
+            "ratios and multiples to two decimal places", protocol.ANSWER_RULES
+        )
         self.assertIn("a beat or miss", protocol.ANSWER_RULES)
         self.assertIn("give it to one decimal place", protocol.ANSWER_RULES)
-        self.assertIn("never show the same quantity at two different roundings", protocol.ANSWER_RULES)
+        self.assertIn(
+            "never show the same quantity at two different roundings",
+            protocol.ANSWER_RULES,
+        )
         self.assertIn("every year or period in the span", protocol.COVERAGE_RULES)
         self.assertIn("instead of 'n/a'", protocol.COVERAGE_RULES)
-        self.assertIn("Lead with the figure the question asks for", protocol.ANSWER_RULES)
+        self.assertIn(
+            "Lead with the figure the question asks for", protocol.ANSWER_RULES
+        )
         self.assertIn("number of decimals", protocol.ANSWER_RULES)
 
     def test_coverage_and_definition_rules_are_in_every_prompt(self):
@@ -681,22 +731,32 @@ class AnswerPrompt(unittest.TestCase):
             self.assertIn(protocol.COVERAGE_RULES, prompt)
             self.assertIn(protocol.DEFINITION_RULES, prompt)
         self.assertIn("both the low end and the high end", protocol.COVERAGE_RULES)
-        self.assertIn("Include only what the question asks for", protocol.COVERAGE_RULES)
+        self.assertIn(
+            "Include only what the question asks for", protocol.COVERAGE_RULES
+        )
         self.assertIn("company's own guidance", protocol.DEFINITION_RULES)
         self.assertIn("round only the final result", protocol.DEFINITION_RULES)
         self.assertIn("headline figures as published", protocol.DEFINITION_RULES)
         self.assertIn("issued after the as-of date", protocol.AS_OF_RULES)
 
-    def test_rules_cover_formula_metrics_segments_risk_scope_and_reconciliation_lines(self):
+    def test_rules_cover_formula_metrics_segments_risk_scope_and_reconciliation_lines(
+        self,
+    ):
         self.assertIn("defines the metric as a formula", protocol.DEFINITION_RULES)
         self.assertIn("midpoint of the guided amounts", protocol.DEFINITION_RULES)
         self.assertIn("headline figures as published", protocol.DEFINITION_RULES)
         self.assertIn("average annual rate of each segment", protocol.COVERAGE_RULES)
         self.assertIn("likely cause the company discloses", protocol.COVERAGE_RULES)
-        self.assertIn("not only the heading that names the kind", protocol.COVERAGE_RULES)
-        self.assertIn("lines of the reconciliation for the period asked", protocol.COVERAGE_RULES)
+        self.assertIn(
+            "not only the heading that names the kind", protocol.COVERAGE_RULES
+        )
+        self.assertIn(
+            "lines of the reconciliation for the period asked", protocol.COVERAGE_RULES
+        )
 
-    def test_rules_cover_initial_guidance_guidance_lines_peers_and_event_statements(self):
+    def test_rules_cover_initial_guidance_guidance_lines_peers_and_event_statements(
+        self,
+    ):
         self.assertIn("first issued for it", protocol.DEFINITION_RULES)
         self.assertIn("every line of the guidance", protocol.COVERAGE_RULES)
         self.assertIn("where the level peaks or bottoms", protocol.COVERAGE_RULES)
