@@ -8,7 +8,8 @@ Every tool enforces the gold-host blocklist itself:
   web_fetch       host check before the request and on the returned URL; the full
                   page is cached per question so later chunks and in-page searches
                   make no new request; a page dated after the as-of date carries a
-                  note saying so
+                  note saying so (an EDGAR page filed in the as-of year is dated
+                  from the filer's filing list)
   code_execution  E2B sandbox with internet access off, a per-call timeout and a
                   sandbox lifetime cap; the sandbox is killed when the question ends
 """
@@ -78,6 +79,7 @@ CACHE_DIR: Path | None = None
 EDGAR_ACCESSION = re.compile(
     r"/Archives/edgar/data/\d+/(\d{10})(\d{2})(\d{6})(?:/|$)", re.IGNORECASE
 )
+EDGAR_FILING = re.compile(r"/Archives/edgar/data/(\d+)/(\d{18})(?:/|$)", re.IGNORECASE)
 
 TOOL_SPECS = [
     {
@@ -351,11 +353,19 @@ def edgar_filing_year(url: str) -> int | None:
     return 2000 + int(m.group(2)) if m else None
 
 
-def after_as_of_note(page: dict, as_of: date) -> str:
-    """A note for a page dated after the as-of date, or an empty string."""
+def after_as_of_note(page: dict, as_of: date, filed: date | None = None) -> str:
+    """A note for a page dated after the as-of date, or an empty string.
+
+    filed is the page's exact EDGAR filing date when known; it settles a filing
+    from the as-of year, which the accession number's year cannot.
+    """
     published = parse_day(page.get("published"))
     if published and published > as_of:
         when = f"is dated {published.isoformat()}"
+    elif filed:
+        if filed <= as_of:
+            return ""
+        when = f"was filed on {filed.isoformat()}"
     else:
         year = edgar_filing_year(page.get("url") or "")
         if not year or year <= as_of.year:
@@ -518,6 +528,23 @@ class Sec:
             if hits:
                 return int(hits[0]["_id"]), hits[0]["_source"]["entity"], None
         raise ToolError(f"no SEC registrant matches {company!r}; try its ticker or full legal name")
+
+    def filing_date(self, url: str) -> date | None:
+        """Filing date of an EDGAR archive URL from the filer's recent list, or None."""
+        m = EDGAR_FILING.search(url or "")
+        if not m:
+            return None
+        cik, accession = int(m.group(1)), m.group(2)
+        recent = (
+            self._get(SEC_SUBMISSIONS_URL.format(cik=cik))
+            .get("filings", {})
+            .get("recent", {})
+        )
+        numbers = recent.get("accessionNumber") or []
+        for number, filed in zip(numbers, recent.get("filingDate") or [], strict=False):
+            if number.replace("-", "") == accession:
+                return parse_day(filed)
+        return None
 
     def filings(self, company: str, as_of: date, forms=SEC_FORMS) -> tuple[str, dict]:
         cik, name, ticker = self.resolve(company)
@@ -723,13 +750,33 @@ class ToolRunner:
                 )
             self.page_reads += 1
         text, info = page_find(page, find) if find else page_chunk(page, offset)
-        note = after_as_of_note(page, self.as_of or protocol_as_of_date())
+        as_of = self.as_of or protocol_as_of_date()
+        filed = self.same_year_filing_date(page, as_of)
+        note = after_as_of_note(page, as_of, filed)
         return note + text, cost, {
             "cached": cached,
             "exa_cache_hit": page.get("exa_cache_hit", False),
             "after_as_of": bool(note),
             **info,
         }
+
+    def same_year_filing_date(self, page: dict, as_of: date) -> date | None:
+        """Exact filing date of an undated EDGAR page from the as-of year, else None.
+
+        The accession number only gives the year, so such a filing may still be
+        later than the as-of date. Best effort, and made once per page.
+        """
+        if (
+            parse_day(page.get("published"))
+            or edgar_filing_year(page.get("url") or "") != as_of.year
+        ):
+            return None
+        if "filed" not in page:
+            try:
+                page["filed"] = self.sec.filing_date(page["url"])
+            except (ToolError, OSError, ValueError):
+                page["filed"] = None
+        return page["filed"]
 
     def close(self) -> None:
         self.cost["e2b"] += self.sandbox.close()

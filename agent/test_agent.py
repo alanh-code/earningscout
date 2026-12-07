@@ -968,10 +968,16 @@ class AsOfDiscipline(unittest.TestCase):
     def search_session(self, results):
         return FakeSession({"results": results, "costDollars": {"total": 0.004}})
 
-    def runner(self, session=None, exa=None):
+    def offline_sec(self):
+        tools.Sec._cache.clear()
+        session = mock.Mock(get=mock.Mock(side_effect=ConnectionError("offline")))
+        return tools.Sec(session=session, user_agent="test agent")
+
+    def runner(self, session=None, exa=None, sec=None):
         return tools.ToolRunner(
             exa=exa or tools.Exa(api_key="test", session=session or FakeSession({})),
             sandbox=mock.Mock(),
+            sec=sec or self.offline_sec(),
         )
 
     def set_as_of(self, runner, day=None):
@@ -1056,6 +1062,55 @@ class AsOfDiscipline(unittest.TestCase):
         self.assertIn("is dated 2025-10-30", out)
         cached = runner.call("web_fetch", json.dumps({"url": later, "offset": 2}))
         self.assertIn("Note:", cached)
+
+    def test_filing_from_the_as_of_year_is_dated_from_the_filing_list(self):
+        base = "https://www.sec.gov/Archives/edgar/data/1321655/"
+        later = base + "000132165524000003/c.htm"  # filed 2024-11-05
+        earlier = base + "000132165524000005/e.htm"  # filed 2024-03-01
+        unlisted = base + "000132165524000099/z.htm"
+        exa = FakeExa({later: "10-Q", earlier: "10-K/A", unlisted: "other"})
+        tools.Sec._cache.clear()
+        sec = tools.Sec(session=FakeGetSession(SEC_ROUTES), user_agent="test agent")
+        runner = self.runner(exa=exa, sec=sec)
+        self.set_as_of(runner, "2024-06-30")
+        out = runner.call("web_fetch", json.dumps({"url": later}))
+        self.assertTrue(out.startswith("Note: this page was filed on 2024-11-05"))
+        self.assertTrue(runner.log[-1]["after_as_of"])
+        out = runner.call("web_fetch", json.dumps({"url": earlier}))
+        self.assertNotIn("Note:", out)
+        out = runner.call("web_fetch", json.dumps({"url": unlisted}))
+        self.assertNotIn("Note:", out)
+        url = tools.SEC_SUBMISSIONS_URL.format(cik=1321655)
+        self.assertEqual([c[0] for c in sec.session.calls], [url])
+
+    def test_filing_date_lookup_is_made_once_and_only_when_the_year_is_ambiguous(self):
+        base = "https://www.sec.gov/Archives/edgar/data/1321655/"
+        same_year = base + "000132165524000003/c.htm"
+        next_year = base + "000132165525000002/b.htm"
+        exa = FakeExa({same_year: "10-Q", next_year: "10-K"})
+        tools.Sec._cache.clear()
+        sec = tools.Sec(session=FakeGetSession(SEC_ROUTES), user_agent="test agent")
+        runner = self.runner(exa=exa, sec=sec)
+        self.set_as_of(runner, "2024-06-30")
+        out = runner.call("web_fetch", json.dumps({"url": next_year}))
+        self.assertTrue(out.startswith("Note: this page was filed in 2025"))
+        self.assertEqual(sec.session.calls, [])
+        for _ in range(3):
+            runner.call("web_fetch", json.dumps({"url": same_year}))
+        self.assertEqual(len(sec.session.calls), 1)
+
+    def test_failed_filing_date_lookup_falls_back_to_no_note(self):
+        url = "https://www.sec.gov/Archives/edgar/data/1321655/000132165524000003/c.htm"
+        runner = self.runner(exa=FakeExa({url: "10-Q"}))
+        self.set_as_of(runner, "2024-06-30")
+        out = runner.call("web_fetch", json.dumps({"url": url}))
+        self.assertNotIn("Note:", out)
+        self.assertTrue(runner.log[-1]["ok"])
+
+    def test_filing_date_ignores_urls_outside_the_edgar_archive(self):
+        sec = self.offline_sec()
+        self.assertIsNone(sec.filing_date("https://news.example.com/raise"))
+        self.assertIsNone(sec.filing_date(""))
 
     def test_exa_fetch_keeps_the_published_date(self):
         session = FakeSession(
